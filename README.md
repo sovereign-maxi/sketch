@@ -24,21 +24,21 @@ end
 │  ──────                                ──────────               │
 │  (positions,       ┌──────────────┐                             │
 │   mark_price) ────►│   Account    │───► StakeWarning            │
-│                    └──────────────┘───► LimitExceeded            │
+│                    └──────────────┘───► LimitExceeded           │
 │                                                                 │
 │  (positions,       ┌──────────────┐                             │
 │   opts) ──────────►│   Metrics    │───► (health/warning/trip)   │
 │                    └──────────────┘                             │
 │                                                                 │
 │  (state, event) ──►┌──────────────┐───► CircuitBreakerTripped   │
-│                    │   Breaker    │───► CircuitBreakerRecovered  │
+│                    │   Breaker    │───► CircuitBreakerRecovered │
 │                    └──────────────┘                             │
 │                                                                 │
 │  (position,        ┌──────────────┐───► LiquidationExecuted     │
 │   mark_price) ────►│ Liquidation  │───► (skim, deficit)         │
 │                    └──────────────┘                             │
 │                                                                 │
-│  (long, short,     ┌──────────────┐───► (PnL, payouts, fees)   │
+│  (long, short,     ┌──────────────┐───► (PnL, payouts, fees)    │
 │   exit_price) ────►│  Settlement  │                             │
 │                    └──────────────┘                             │
 │                                                                 │
