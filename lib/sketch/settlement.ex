@@ -203,15 +203,13 @@ defmodule Sketch.Settlement do
   defp pos_stake(pos), do: pos.stake
   defp pos_size(pos), do: pos[:size] || pos[:stake] * pos.leverage
 
-  defp raw_pnl(entry_price, mark_price, side, size, stake) do
+  defp raw_pnl(entry_price, mark_price, :long, size, stake) do
     price_change = Decimal.div(Decimal.sub(mark_price, entry_price), entry_price)
-    direction = if side == :long, do: Decimal.new(1), else: Decimal.new(-1)
 
     result =
       size
       |> Decimal.new()
       |> Decimal.mult(price_change)
-      |> Decimal.mult(direction)
       |> Decimal.round(0)
       |> Decimal.to_integer()
 
