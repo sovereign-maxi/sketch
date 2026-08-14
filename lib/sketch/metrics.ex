@@ -7,6 +7,8 @@ defmodule Sketch.Metrics do
   optionally `:stake_ratio` and `:state`.
   """
 
+  alias Sketch.Account
+
   defstruct total_open_interest: 0,
             long_open_interest: 0,
             short_open_interest: 0,
@@ -94,8 +96,8 @@ defmodule Sketch.Metrics do
 
         cond do
           is_nil(ratio) -> {ar, crit}
-          ratio < 1.1 -> {ar + 1, crit + 1}
-          ratio < 1.5 -> {ar + 1, crit}
+          ratio < Account.critical_ratio() -> {ar + 1, crit + 1}
+          ratio < Account.at_risk_ratio() -> {ar + 1, crit}
           true -> {ar, crit}
         end
       end)

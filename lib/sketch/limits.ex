@@ -126,6 +126,15 @@ defmodule Sketch.Limits do
   """
   @spec update(t(), keyword()) :: t()
   def update(%__MODULE__{} = limits, changes) do
+    known = Map.keys(Map.from_struct(%__MODULE__{}))
+    unknown = Keyword.keys(changes) -- known
+
+    if unknown != [] do
+      raise ArgumentError,
+            "unknown Sketch.Limits keys: #{inspect(unknown)} — " <>
+              "a typo'd risk override must never vanish silently"
+    end
+
     limits
     |> Map.from_struct()
     |> Map.merge(Map.new(changes))

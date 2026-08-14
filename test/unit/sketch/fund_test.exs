@@ -110,6 +110,18 @@ defmodule Sketch.FundTest do
     test "empty positions list" do
       assert Fund.socialize(1_000, []) == []
     end
+
+    test "non-profitable entries are excluded, never credited" do
+      positions = [
+        %{trader_id: "winner", profit: 5_000},
+        %{trader_id: "loser", profit: -1_000},
+        %{trader_id: "flat", profit: 0}
+      ]
+
+      # Pre-fix the negative entry received a NEGATIVE share (a
+      # credit) and the winner was over-clawed beyond the deficit.
+      assert Fund.socialize(1_000, positions) == [{"winner", 1_000}]
+    end
   end
 
   describe "record_socialized/2" do

@@ -42,6 +42,12 @@ defmodule Sketch.LimitsTest do
       assert limits.min_leverage == 10
     end
 
+    test "raises on unknown keys instead of dropping them" do
+      assert_raise ArgumentError, ~r/unknown Sketch.Limits keys/, fn ->
+        Limits.defaults() |> Limits.update(max_leveraje: 500)
+      end
+    end
+
     test "updates timestamp" do
       limits = Limits.defaults()
       updated = Limits.update(limits, max_leverage: 500)

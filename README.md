@@ -2,6 +2,8 @@
 
 Stateless risk engine primitives: margin math, account aggregation, risk limits, platform metrics, circuit breaker state machine, liquidation, P2P settlement, insurance fund, and auto-deleveraging.
 
+Source: [github.com/sovereign-maxi/sketch](https://github.com/sovereign-maxi/sketch)
+
 ## Installation
 
 Add `sketch` to your dependencies in `mix.exs`:
@@ -631,4 +633,4 @@ end
 
 ## License
 
-MIT
+MIT. See [LICENSE](LICENSE).

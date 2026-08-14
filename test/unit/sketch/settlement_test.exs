@@ -1,6 +1,7 @@
 defmodule Sketch.SettlementTest do
   use ExUnit.Case, async: true
 
+  alias Sketch.Margin
   alias Sketch.Settlement
 
   @entry Decimal.new("100000")
@@ -85,6 +86,29 @@ defmodule Sketch.SettlementTest do
         assert result.long_pnl + result.short_pnl == 0, "Not zero-sum at price #{price}"
       end
     end
+
+    test "fractional PnL floors identically to Margin.unrealized_pnl/5" do
+      entry = Decimal.new("4")
+      exit = Decimal.new("5")
+
+      # 25% gain on size 3 = 0.75 — floors to 0 in both engines.
+      assert Margin.unrealized_pnl(entry, exit, :long, 3, 100) ==
+               Settlement.calculate_zero_sum_pnl(
+                 %{stake: 100, size: 3, entry_price: entry, leverage: 1},
+                 %{stake: 100, size: 3, entry_price: entry, leverage: 1},
+                 exit
+               ).long_pnl
+    end
+
+    test "mismatched pair sizes raise instead of settling wrong" do
+      assert_raise ArgumentError, ~r/size mismatch/, fn ->
+        Settlement.calculate_zero_sum_pnl(
+          long_pos(%{size: 1_000_000}),
+          short_pos(%{size: 500_000}),
+          @entry
+        )
+      end
+    end
   end
 
   describe "calculate_payouts/5" do
@@ -136,6 +160,21 @@ defmodule Sketch.SettlementTest do
         )
 
       assert result.long_payout == 0
+    end
+
+    test "fee on a cleaned-out loser is clamped to what is collectible" do
+      # Long loses its entire stake — a fee taken from a zero balance
+      # is phantom revenue. payouts + fees must conserve the stakes.
+      result =
+        Settlement.calculate_payouts(long_pos(), short_pos(), -100_000, 100_000,
+          fee_rate: Decimal.new("0.10")
+        )
+
+      assert result.long_fee == 0
+      assert result.long_payout == 0
+      assert result.short_fee == 10_000
+
+      assert result.long_payout + result.short_payout + result.total_fees == 200_000
     end
   end
 

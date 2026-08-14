@@ -97,6 +97,16 @@ defmodule Sketch.Settlement do
     long_stake = pos_stake(long_pos)
     short_stake = pos_stake(short_pos)
     long_size = pos_size(long_pos)
+    short_size = pos_size(short_pos)
+
+    # PnL is derived from the long's perspective only — a pair whose
+    # sides disagree on notional would settle silently wrong, so the
+    # precondition is enforced rather than documented.
+    if long_size != short_size do
+      raise ArgumentError,
+            "settlement pair size mismatch: long_size=#{long_size}, short_size=#{short_size} — " <>
+              "a pair must be one long and one short of equal notional"
+    end
 
     # Calculate from long's perspective
     raw_long_pnl = raw_pnl(long_pos.entry_price, exit_price, :long, long_size, long_stake)
@@ -147,8 +157,8 @@ defmodule Sketch.Settlement do
         0
       end
 
-    long_fee = half_fee + if(long_pnl < 0, do: liq_fee, else: 0)
-    short_fee = half_fee + if(short_pnl < 0, do: liq_fee, else: 0)
+    long_fee = clamp_fee(half_fee + loser_fee(long_pnl, liq_fee), long_stake, long_pnl)
+    short_fee = clamp_fee(half_fee + loser_fee(short_pnl, liq_fee), short_stake, short_pnl)
 
     long_payout = max(long_stake + long_pnl - long_fee, 0)
     short_payout = max(short_stake + short_pnl - short_fee, 0)
@@ -201,7 +211,14 @@ defmodule Sketch.Settlement do
   # --- Private ---
 
   defp pos_stake(pos), do: pos.stake
-  defp pos_size(pos), do: pos[:size] || pos[:stake] * pos.leverage
+  defp pos_size(pos), do: pos[:size] || pos_stake(pos) * pos.leverage
+
+  defp loser_fee(pnl, liq_fee), do: if(pnl < 0, do: liq_fee, else: 0)
+
+  # A cleaned-out balance can't cover its fee — clamp to what's
+  # actually collectible so total_fees never books phantom revenue
+  # and payouts + fees always conserve the stakes paid in.
+  defp clamp_fee(fee, stake, pnl), do: min(fee, max(stake + pnl, 0))
 
   defp raw_pnl(entry_price, mark_price, :long, size, stake) do
     price_change = Decimal.div(Decimal.sub(mark_price, entry_price), entry_price)
@@ -210,7 +227,10 @@ defmodule Sketch.Settlement do
       size
       |> Decimal.new()
       |> Decimal.mult(price_change)
-      |> Decimal.round(0)
+      # Floor, matching Margin.unrealized_pnl/5 — the risk view and
+      # the settlement payout for the same position must agree to
+      # the unit.
+      |> Decimal.round(0, :floor)
       |> Decimal.to_integer()
 
     max(result, -stake)

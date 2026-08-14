@@ -173,33 +173,73 @@ defmodule Sketch.AccountTest do
       assert {:error, :min_stake_not_met, _} =
                Account.can_open_position?(account, params, limits)
     end
+
+    test "rejects stake above available balance", %{account: account, limits: limits} do
+      # Setup account: 100k stake, 95k available above maintenance.
+      # 100k stake × 10 leverage stays within size/exposure/leverage
+      # limits, so only affordability can fire.
+      params = %{stake: 100_000, leverage: 10, side: :long}
+
+      assert {:error, :insufficient_available_stake, %{available: 95_000}} =
+               Account.can_open_position?(account, params, limits)
+    end
   end
 
   describe "health checks" do
+    # Predicates compare effective_stake against the maintenance
+    # requirement (0.5% of total_exposure) in integer space — the
+    # display-rounded stake_ratio float never decides a liquidation.
+
     test "healthy account" do
-      account = %Account{trader_id: "t1", stake_ratio: 30.0}
+      # maintenance = 5_000; equity 100k is 20x maintenance
+      account = %Account{trader_id: "t1", effective_stake: 100_000, total_exposure: 1_000_000}
       assert Account.healthy?(account) == true
       assert Account.at_risk?(account) == false
       assert Account.should_liquidate?(account) == false
     end
 
     test "at-risk account" do
-      account = %Account{trader_id: "t1", stake_ratio: 1.3}
+      # maintenance = 5_000; equity 6k is 1.2x maintenance
+      account = %Account{trader_id: "t1", effective_stake: 6_000, total_exposure: 1_000_000}
       assert Account.healthy?(account) == false
       assert Account.at_risk?(account) == true
       assert Account.should_liquidate?(account) == false
     end
 
     test "liquidation account" do
-      account = %Account{trader_id: "t1", stake_ratio: 0.8}
+      # equity 4k is below the 5k maintenance requirement
+      account = %Account{trader_id: "t1", effective_stake: 4_000, total_exposure: 1_000_000}
       assert Account.healthy?(account) == false
       assert Account.at_risk?(account) == false
       assert Account.should_liquidate?(account) == true
     end
 
-    test "zero ratio is not liquidatable" do
-      account = %Account{trader_id: "t1", stake_ratio: 0.0}
+    test "zero equity with open exposure IS liquidatable" do
+      # Fully bankrupt — the pre-fix predicate exempted exactly-0.0
+      # ratios, leaving a dead-zone account nothing would act on.
+      account = %Account{trader_id: "t1", effective_stake: 0, total_exposure: 1_000_000}
+      assert Account.should_liquidate?(account) == true
+    end
+
+    test "empty account is not liquidatable" do
+      account = %Account{trader_id: "t1", effective_stake: 0, total_exposure: 0}
       assert Account.should_liquidate?(account) == false
+      assert Account.at_risk?(account) == false
+      assert Account.healthy?(account) == false
+    end
+
+    test "one unit above maintenance does not liquidate" do
+      # Regression: the display-rounded ratio used to collapse to 1.0
+      # and flag accounts still (fractionally) above maintenance.
+      account = %Account{trader_id: "t1", effective_stake: 5_001, total_exposure: 1_000_000}
+      assert Account.should_liquidate?(account) == false
+      assert Account.at_risk?(account) == true
+    end
+
+    test "recalculate derives available_stake as equity above maintenance" do
+      account = Account.recalculate("t1", [position()], @mark)
+      # effective 100k, maintenance 5k
+      assert account.available_stake == 95_000
     end
   end
 end

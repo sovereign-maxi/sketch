@@ -118,7 +118,10 @@ defmodule Sketch.Account do
     %__MODULE__{
       trader_id: trader_id,
       total_stake: total_stake,
-      available_stake: 0,
+      # Equity above the maintenance requirement — the conservative
+      # free-collateral figure. Risk predicates compare in integer
+      # space; this field exists so callers don't recompute it.
+      available_stake: max(effective - maintenance, 0),
       unrealized_pnl: unrealized_pnl,
       effective_stake: effective,
       total_exposure: total_exposure,
@@ -145,6 +148,12 @@ defmodule Sketch.Account do
     new_leverage = position_params.leverage
     new_size = new_stake * new_leverage
 
+    with :ok <- check_position_limits(account, new_stake, new_leverage, new_size, limits) do
+      check_affordability(account, new_stake)
+    end
+  end
+
+  defp check_position_limits(account, new_stake, new_leverage, new_size, limits) do
     cond do
       account.position_count >= limits.max_positions_per_user ->
         {:error, :max_positions_exceeded,
@@ -174,23 +183,68 @@ defmodule Sketch.Account do
     end
   end
 
-  @doc "Account is healthy: stake ratio > 1.5."
+  # Runs last by design: limit violations are the more actionable
+  # error, so they surface first.
+  defp check_affordability(account, new_stake) do
+    if new_stake > account.available_stake do
+      {:error, :insufficient_available_stake,
+       %{requested: new_stake, available: account.available_stake}}
+    else
+      :ok
+    end
+  end
+
+  @doc "Liquidation threshold: equity at or below maintenance (ratio 1.0)."
+  @spec liquidation_ratio() :: float()
+  def liquidation_ratio, do: 1.0
+
+  @doc "Critical threshold: within 10% above maintenance (ratio 1.1)."
+  @spec critical_ratio() :: float()
+  def critical_ratio, do: 1.1
+
+  @doc "At-risk threshold: equity within 1.5x maintenance."
+  @spec at_risk_ratio() :: float()
+  def at_risk_ratio, do: 1.5
+
+  @doc """
+  Account is healthy: equity is above the at-risk band.
+
+  Predicates compare in integer space (equity vs. maintenance), not
+  on the display-rounded `stake_ratio` float — a 2dp rounding near
+  the boundary must never decide a liquidation.
+  """
   @spec healthy?(t()) :: boolean()
-  def healthy?(%__MODULE__{stake_ratio: ratio}) when ratio > 1.5, do: true
-  def healthy?(_account), do: false
+  def healthy?(%__MODULE__{} = account) do
+    maintenance = maintenance_requirement(account)
+    maintenance > 0 and account.effective_stake * 2 > maintenance * 3
+  end
 
-  @doc "Account is at risk: 1.0 < stake ratio <= 1.5."
+  @doc "Account is at risk: equity above maintenance but within 1.5x of it."
   @spec at_risk?(t()) :: boolean()
-  def at_risk?(%__MODULE__{stake_ratio: ratio}) when ratio > 1.0 and ratio <= 1.5, do: true
-  def at_risk?(_account), do: false
+  def at_risk?(%__MODULE__{} = account) do
+    maintenance = maintenance_requirement(account)
 
-  @doc "Account should be liquidated: stake ratio <= 1.0 (and > 0)."
+    maintenance > 0 and account.effective_stake > maintenance and
+      account.effective_stake * 2 <= maintenance * 3
+  end
+
+  @doc """
+  Account should be liquidated: equity at or below the maintenance
+  requirement. An account with zero equity and open exposure IS
+  liquidatable — the exposure guard only exempts empty accounts.
+  """
   @spec should_liquidate?(t()) :: boolean()
-  def should_liquidate?(%__MODULE__{stake_ratio: ratio}) when ratio <= 1.0 and ratio > 0, do: true
-  def should_liquidate?(_account), do: false
+  def should_liquidate?(%__MODULE__{} = account) do
+    maintenance = maintenance_requirement(account)
+    maintenance > 0 and account.effective_stake <= maintenance
+  end
 
   # --- Private ---
 
+  defp maintenance_requirement(%__MODULE__{total_exposure: exposure}) do
+    Margin.maintenance_margin(exposure)
+  end
+
   defp pos_stake(pos), do: pos.stake
-  defp pos_size(pos), do: pos[:size] || pos[:stake] * pos.leverage
+  defp pos_size(pos), do: pos[:size] || pos_stake(pos) * pos.leverage
 end

@@ -198,13 +198,33 @@ defmodule Sketch.Breaker do
   Returns `{state, :recovered}` if all conditions normalized, or
   `{state, :still_tripped}` if any trigger remains active.
   """
-  @spec attempt_recovery(state(), String.t()) :: {state(), :recovered | :still_tripped}
-  def attempt_recovery(state, market) do
+  @spec attempt_recovery(state(), String.t(), keyword()) :: {state(), :recovered | :still_tripped}
+  def attempt_recovery(state, market, opts \\ []) do
+    now = Keyword.get(opts, :now, DateTime.utc_now())
     ms = get_market(state, market)
 
     if ms.breaker_state == :closed do
       {state, :recovered}
     else
+      # Prune the rolling windows against `now` before evaluating —
+      # they only advance inside the record_* functions, so a halted
+      # market that stops receiving prices would otherwise see its
+      # own stale spike forever and never recover.
+      price_cutoff = DateTime.add(now, -@price_window_seconds, :second)
+      liq_cutoff = DateTime.add(now, -@liquidation_window_seconds, :second)
+
+      ms = %{
+        ms
+        | price_history:
+            Enum.filter(ms.price_history, fn {_p, ts} ->
+              DateTime.compare(ts, price_cutoff) == :gt
+            end),
+          liquidation_times:
+            Enum.filter(ms.liquidation_times, fn ts -> DateTime.compare(ts, liq_cutoff) == :gt end)
+      }
+
+      state = put_market(state, market, ms)
+
       can_recover =
         not price_spike?(ms.price_history) and
           length(ms.liquidation_times) < @liquidation_rate_threshold and

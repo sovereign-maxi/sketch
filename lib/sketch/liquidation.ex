@@ -12,7 +12,17 @@ defmodule Sketch.Liquidation do
 
   1. Skim (configurable %) goes to insurance fund / jackpot
   2. Remainder is the liquidation fee (house revenue)
-  3. If position is bankrupt (past bankruptcy price), there's a deficit
+  3. A position at or past bankruptcy has no remaining equity
+
+  ## Deficits by design
+
+  Sketch's P2P model caps a position's loss at its stake
+  (`Margin.unrealized_pnl/5` floors at `-stake`), so a deficit can
+  never occur: `remaining_equity` bottoms out at 0 and `deficit` is
+  always 0. The field — and the Fund/ADL machinery downstream of it —
+  exists for embedders that relax the cap (e.g. an order-book venue
+  where a gap move can push a position past its stake before the
+  liquidation executes).
 
   ## Partial Liquidation
 

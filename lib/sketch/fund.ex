@@ -120,13 +120,17 @@ defmodule Sketch.Fund do
   """
   @spec socialize(pos_integer(), [map()]) :: [{String.t(), non_neg_integer()}]
   def socialize(deficit, profitable_positions) when is_integer(deficit) and deficit > 0 do
-    total_profit = Enum.reduce(profitable_positions, 0, &(&1.profit + &2))
+    # Only genuinely profitable entries may share the loss. A zero or
+    # negative profit would compute a non-positive share — a credit,
+    # not a clawback — and over-charge the genuinely profitable rest.
+    profitable = Enum.filter(profitable_positions, &(&1.profit > 0))
+    total_profit = Enum.reduce(profitable, 0, &(&1.profit + &2))
 
     if total_profit <= 0 do
       []
     else
       shares =
-        Enum.map(profitable_positions, fn pos ->
+        Enum.map(profitable, fn pos ->
           share = div(deficit * pos.profit, total_profit)
           {pos.trader_id, share}
         end)

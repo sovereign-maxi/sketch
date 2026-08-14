@@ -245,6 +245,24 @@ defmodule Sketch.BreakerTest do
       {_state, result} = Breaker.attempt_recovery(state, @market)
       assert result == :recovered
     end
+
+    test "stale price window doesn't block recovery" do
+      state = Breaker.new()
+
+      # Trip on a 20% price spike at @now.
+      {state, [:ok]} = Breaker.record_price(state, @market, Decimal.new("100"), now: @now)
+      {state, [:trip]} = Breaker.record_price(state, @market, Decimal.new("120"), now: @now)
+      assert Breaker.trading_allowed?(state, @market) == false
+
+      # Six minutes later with no new prices, the spike has aged out
+      # of the window — recovery prunes against `now` rather than
+      # waiting for a record_price call a halted market never gets.
+      later = DateTime.add(@now, 360, :second)
+      {state, result} = Breaker.attempt_recovery(state, @market, now: later)
+
+      assert result == :recovered
+      assert Breaker.trading_allowed?(state, @market) == true
+    end
   end
 
   describe "trading_allowed?/2 and closes_only?/2" do
